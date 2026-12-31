@@ -78,6 +78,13 @@ struct OwnedApp: Identifiable, Equatable {
         return source == .purchaseHistory ? "Paid \(amount)" : amount
     }
 
+    var subtitle: String {
+        var parts: [String] = []
+        if let version, !version.isEmpty { parts.append("v\(version)") }
+        parts.append(priceLabel)
+        return parts.joined(separator: " · ")
+    }
+
     var asStoreApp: StoreApp {
         StoreApp(id: id, bundleID: bundleID, name: name, version: version, price: price)
     }
