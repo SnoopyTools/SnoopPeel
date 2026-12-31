@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-ipa:
+    name: Build unsigned IPA
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install xtool
+        run: brew install xtool-org/tap/xtool
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+          xtool --version
+          xtool sdk status || true
+
+      - name: Build unsigned IPA
+        run: ./scripts/build_ipa.sh
+
+      - name: Verify IPA structure
+        run: python3 scripts/verify_ipa.py
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SnoopPeel-unsigned-ipa
+          path: |
+            dist/*.ipa
+            dist/*.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+      # Publish every successful main build to a rolling "nightly" release so the
+      # latest IPA is always downloadable from Releases, not just Actions artifacts.
+      - name: Publish rolling build to Releases
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="$(python3 -c "import plistlib; print(plistlib.load(open('Info.plist','rb'))['CFBundleShortVersionString'])")"
+          NOTES="Rolling build from main (\`${GITHUB_SHA::7}\`), SnoopPeel ${VERSION}. Unsigned — sign before installing. Supported iOS 16.0–27.3 (hotd0g range)."
+          git tag -f nightly
+          git push -f origin nightly || true
+          if gh release view nightly >/dev/null 2>&1; then
+            gh release edit nightly --title "SnoopPeel nightly" --notes "$NOTES" --prerelease
+            gh release upload nightly dist/*.ipa dist/*.sha256 --clobber
+          else
+            gh release create nightly dist/*.ipa dist/*.sha256 \
+              --title "SnoopPeel nightly" --notes "$NOTES" --prerelease --target "$GITHUB_SHA"
+          fi

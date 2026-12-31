@@ -1,0 +1,82 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Publish unsigned IPA
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check version matches tag
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="$(python3 -c "import plistlib; print(plistlib.load(open('Info.plist','rb'))['CFBundleShortVersionString'])")"
+          BUILD="$(python3 -c "import plistlib; print(plistlib.load(open('Info.plist','rb'))['CFBundleVersion'])")"
+          printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || { echo "Tag must be vX.Y.Z (got $TAG)"; exit 1; }
+          [ "$TAG" = "v${VERSION}" ] || { echo "Tag $TAG != Info.plist v${VERSION}"; exit 1; }
+          printf '%s' "$BUILD" | grep -Eq '^[1-9][0-9]*$' || { echo "CFBundleVersion must be a positive integer"; exit 1; }
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install xtool
+        run: brew install xtool-org/tap/xtool
+
+      - name: Build unsigned IPA
+        run: ./scripts/build_ipa.sh
+
+      - name: Verify IPA structure
+        run: python3 scripts/verify_ipa.py
+
+      - name: Build changelog
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          PREVIOUS="$(git tag --list 'v*' --sort=-v:refname | grep -v "^${TAG}$" | head -n 1 || true)"
+          {
+            echo "**Supported iOS:** 16.0 – 27.3 RC (hotd0g exploit range). Newer iOS is not supported."
+            echo
+            echo "## SnoopPeel ${TAG#v}"
+            echo
+            if [ -n "$PREVIOUS" ]; then
+              echo "Changes since \`${PREVIOUS}\`:"; echo
+              git log --pretty=format:'- %s (%h)' "${PREVIOUS}..${TAG}"
+              echo; echo
+              echo "**Full Changelog**: https://github.com/${GITHUB_REPOSITORY}/compare/${PREVIOUS}...${TAG}"
+            else
+              echo "Initial release."
+              echo
+              echo "- On-device, no-jailbreak FairPlay IPA decryption (userland: hotd0g + FairPlayCore + Unicorn)"
+              echo "- Embedded ipatool engine: App Store sign-in, search and owned-apps listing"
+              echo "- **Saved Apple ID logins** — signs back in silently when the App Store session expires"
+              echo "- Decrypt queue, Save to Files / Share, and decrypt a local IPA"
+              echo "- Native SwiftUI interface for iOS 16.0 – 27.3 RC"
+            fi
+            echo
+            echo "**Install:** download \`SnoopPeel-${TAG#v}-unsigned.ipa\`, sign it with your own certificate or Apple ID, and install on iOS 16.0 – 27.3 RC."
+          } > CHANGELOG.md
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          TITLE="SnoopPeel ${TAG#v}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "$TITLE" --notes-file CHANGELOG.md --prerelease=false
+            gh release upload "$TAG" dist/*.ipa dist/*.sha256 --clobber
+          else
+            gh release create "$TAG" dist/*.ipa dist/*.sha256 \
+              --title "$TITLE" --notes-file CHANGELOG.md --target "$GITHUB_SHA"
+          fi
