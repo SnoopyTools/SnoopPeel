@@ -10,6 +10,7 @@ struct SettingsView: View {
             Form {
                 accountSection
                 stagingSection
+                compatibilitySection
                 updateSection
                 aboutSection
             }
@@ -49,6 +50,18 @@ struct SettingsView: View {
             Text("FairPlay staging")
         } footer: {
             Text("SnoopPeel decrypts in userland (no jailbreak): hotd0g stages the app in a shared App Group where fairplayd will run the FairPlay unwrap. If this shows Unavailable, decryption can't run on this iOS build.")
+        }
+    }
+
+    private var compatibilitySection: some View {
+        Section {
+            Toggle("CloudKit fix (NoCloudKit)", isOn: Binding(
+                get: { state.cloudKitFix },
+                set: { state.setCloudKitFix($0) }))
+        } header: {
+            Text("Compatibility")
+        } footer: {
+            Text("Apps that use CloudKit crash once re-signed without iCloud entitlements. When on, SnoopPeel adds the NoCloudKit dylib to each decrypted app so it falls back to a local store. If it can't be linked into the binary, the dylib is still placed in the app's Frameworks for LiveContainer or your signer to inject.")
         }
     }
 

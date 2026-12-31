@@ -1,13 +1,14 @@
 name: CI
 
+# Manual only — builds when you ask, not on every push. Use the "Run workflow"
+# button (Actions → CI), or open a pull request. Pushing to main no longer
+# triggers a build or a release; tag vX.Y.Z to cut a release (see release.yml).
 on:
-  push:
-    branches: [main]
   pull_request:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -35,6 +36,9 @@ jobs:
           xtool --version
           xtool sdk status || true
 
+      - name: Rebuild NoCloudKit dylib (falls back to committed copy)
+        run: ./scripts/build-tweak.sh || echo "Using committed Sources/SnoopPeel/Resources/NoCloudKit.dylib"
+
       - name: Build unsigned IPA
         run: ./scripts/build_ipa.sh
 
@@ -49,22 +53,3 @@ jobs:
             dist/*.sha256
           if-no-files-found: error
           retention-days: 14
-
-      # Publish every successful main build to a rolling "nightly" release so the
-      # latest IPA is always downloadable from Releases, not just Actions artifacts.
-      - name: Publish rolling build to Releases
-        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          VERSION="$(python3 -c "import plistlib; print(plistlib.load(open('Info.plist','rb'))['CFBundleShortVersionString'])")"
-          NOTES="Rolling build from main (\`${GITHUB_SHA::7}\`), SnoopPeel ${VERSION}. Unsigned — sign before installing. Supported iOS 16.0–27.3 (hotd0g range)."
-          git tag -f nightly
-          git push -f origin nightly || true
-          if gh release view nightly >/dev/null 2>&1; then
-            gh release edit nightly --title "SnoopPeel nightly" --notes "$NOTES" --prerelease
-            gh release upload nightly dist/*.ipa dist/*.sha256 --clobber
-          else
-            gh release create nightly dist/*.ipa dist/*.sha256 \
-              --title "SnoopPeel nightly" --notes "$NOTES" --prerelease --target "$GITHUB_SHA"
-          fi

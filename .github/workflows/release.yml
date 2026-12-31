@@ -34,8 +34,14 @@ jobs:
       - name: Install xtool
         run: brew install xtool-org/tap/xtool
 
+      - name: Rebuild NoCloudKit dylib (falls back to committed copy)
+        run: ./scripts/build-tweak.sh || echo "Using committed Sources/SnoopPeel/Resources/NoCloudKit.dylib"
+
       - name: Build unsigned IPA
         run: ./scripts/build_ipa.sh
+
+      - name: Stage NoCloudKit dylib as a release asset
+        run: cp Sources/SnoopPeel/Resources/NoCloudKit.dylib dist/NoCloudKit.dylib
 
       - name: Verify IPA structure
         run: python3 scripts/verify_ipa.py
@@ -62,6 +68,7 @@ jobs:
               echo "- **Saved Apple ID logins** — signs back in silently when the App Store session expires"
               echo "- Decrypt queue, Save to Files / Share, and decrypt a local IPA"
               echo "- Native SwiftUI interface for iOS 16.0 – 27.3 RC"
+              echo "- **NoCloudKit fix** attached to decrypted apps so re-signed CloudKit apps don't crash under LiveContainer (\`NoCloudKit.dylib\` also attached for manual injection)"
             fi
             echo
             echo "**Install:** download \`SnoopPeel-${TAG#v}-unsigned.ipa\`, sign it with your own certificate or Apple ID, and install on iOS 16.0 – 27.3 RC."
@@ -75,8 +82,8 @@ jobs:
           TITLE="SnoopPeel ${TAG#v}"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release edit "$TAG" --title "$TITLE" --notes-file CHANGELOG.md --prerelease=false
-            gh release upload "$TAG" dist/*.ipa dist/*.sha256 --clobber
+            gh release upload "$TAG" dist/*.ipa dist/*.sha256 dist/NoCloudKit.dylib --clobber
           else
-            gh release create "$TAG" dist/*.ipa dist/*.sha256 \
+            gh release create "$TAG" dist/*.ipa dist/*.sha256 dist/NoCloudKit.dylib \
               --title "$TITLE" --notes-file CHANGELOG.md --target "$GITHUB_SHA"
           fi

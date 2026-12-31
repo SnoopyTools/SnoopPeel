@@ -14,6 +14,7 @@ final class AppState: ObservableObject {
     // Account
     @Published var account: StoreAccount = .signedOut
     @Published var saveLogin: Bool = CredentialStore.isEnabled
+    @Published var cloudKitFix: Bool = (UserDefaults.standard.object(forKey: "SnoopPeel.cloudKitFix") as? Bool) ?? true
     @Published var showSignIn = false
     @Published var sessionExpiredNeeds2FA = false
 
@@ -126,6 +127,11 @@ final class AppState: ObservableObject {
             diag("Signed in as \(account.email ?? "Apple ID")")
         }
         return result
+    }
+
+    func setCloudKitFix(_ on: Bool) {
+        cloudKitFix = on
+        UserDefaults.standard.set(on, forKey: "SnoopPeel.cloudKitFix")
     }
 
     func setSaveLogin(_ on: Bool) {
@@ -284,8 +290,10 @@ final class AppState: ObservableObject {
         let outputDir = scratch.appendingPathComponent("out", isDirectory: true)
         let base = Decryptor.sanitizeBase(job.title)
         let outcome: DecryptOutcome
+        let ckFix = cloudKitFix
+        let ckDylib = NoCloudKit.bundledDylibURL
         do {
-            outcome = try await Task.detached(priority: .userInitiated) { [stagingRoot] in
+            outcome = try await Task.detached(priority: .userInitiated) { [stagingRoot, ckFix, ckDylib] in
                 try Decryptor.decrypt(
                     ipaURL: encryptedURL,
                     stagingRoot: stagingRoot,
@@ -295,7 +303,9 @@ final class AppState: ObservableObject {
                         self.update(id) { $0.detail = "\(p.phase) · \(p.detail)"; $0.progress = 0.35 + 0.5 * p.fraction }
                     } },
                     log: { line in Task { @MainActor in self.jobLog.append(line) } },
-                    isCancelled: { flag.isCancelled }
+                    isCancelled: { flag.isCancelled },
+                    cloudKitFix: ckFix,
+                    noCloudKitDylibURL: ckDylib
                 )
             }.value
         } catch is CancellationError {

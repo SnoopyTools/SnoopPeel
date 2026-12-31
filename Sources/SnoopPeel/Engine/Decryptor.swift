@@ -65,7 +65,9 @@ enum Decryptor {
         outputBaseName: String,
         report: @escaping @Sendable (DecryptProgress) -> Void = { _ in },
         log: @escaping @Sendable (DecryptLogLine) -> Void = { _ in },
-        isCancelled: @escaping @Sendable () -> Bool = { false }
+        isCancelled: @escaping @Sendable () -> Bool = { false },
+        cloudKitFix: Bool = false,
+        noCloudKitDylibURL: URL? = nil
     ) throws -> DecryptOutcome {
         guard acquire() else {
             throw DecryptFailure.packFailed("Another decryption is already running.")
@@ -247,6 +249,17 @@ enum Decryptor {
             throw DecryptFailure.notDecryptable("\(stillEncrypted) encrypted Mach-O slice(s) remain after decryption. Nothing was saved.")
         }
         if isCancelled() { throw DecryptFailure.cancelled }
+
+        // 5b. Optional: attach the NoCloudKit compatibility dylib so re-signed
+        // CloudKit apps don't crash under LiveContainer / ad-hoc signing.
+        if cloudKitFix {
+            if let dylib = noCloudKitDylibURL {
+                report(DecryptProgress(phase: "CloudKit fix", fraction: 0.86, detail: "NoCloudKit"))
+                _ = NoCloudKit.attach(toAppDir: appDir, dylibURL: dylib, log: log)
+            } else {
+                log(DecryptLogLine(kind: .warn, text: "CloudKit fix requested but NoCloudKit.dylib is not bundled; skipped"))
+            }
+        }
 
         // 6. Repack.
         report(DecryptProgress(phase: "Repacking IPA", fraction: 0.88, detail: "\(outputBaseName)-decrypted.ipa"))

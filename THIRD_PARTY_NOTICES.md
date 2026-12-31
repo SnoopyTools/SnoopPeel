@@ -15,3 +15,5 @@ texts are in `ThirdParty/`.
 
 The `Vendor/*.a` static libraries are prebuilt; regenerate them with
 `scripts/build-ios-engine.sh`.
+
+- **NoCloudKit** — Core Data/CloudKit neutralisation dylib (from HeyDecrypt, GPL-3.0-or-later). `Tweaks/NoCloudKit/NoCloudKit.m`, attached to decrypted apps via `Sources/SnoopPeel/Engine/NoCloudKit.swift` + `DylibInjector.swift`.

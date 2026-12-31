@@ -43,6 +43,9 @@ let package = Package(
                 .product(name: "ZIPFoundation", package: "ZIPFoundation")
             ],
             path: "Sources/SnoopPeel",
+            resources: [
+                .copy("Resources/NoCloudKit.dylib")
+            ],
             linkerSettings: [
                 .unsafeFlags([
                     "-L\(vendor)",
